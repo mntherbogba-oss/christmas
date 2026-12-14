@@ -1,0 +1,55 @@
+name: Build APK
+
+on:
+  push:
+    branches: [souq-apk]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      # يولّد مجلد android بدون ما يمس ملفاتنا (lib, test, pubspec)
+      - name: Generate Android platform folder
+        run: flutter create . --project-name souq_aljamea --platforms android
+
+      - name: Set Arabic app name
+        run: sed -i 's/android:label="souq_aljamea"/android:label="سوق الجامعة"/' android/app/src/main/AndroidManifest.xml
+
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - run: flutter test
+      - run: flutter build apk --release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: souq_aljamea-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+
+      # ينشر الـ APK على فرع منفصل حتى يسهل تنزيله
+      - name: Publish APK to souq-apk-build branch
+        run: |
+          mkdir -p /tmp/out && cp build/app/outputs/flutter-apk/app-release.apk /tmp/out/souq_aljamea.apk
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git checkout --orphan souq-apk-build
+          git rm -rf . > /dev/null
+          git clean -fdx > /dev/null
+          cp /tmp/out/souq_aljamea.apk .
+          git add souq_aljamea.apk
+          git commit -m "Build APK ${GITHUB_SHA::7}"
+          git push -f origin souq-apk-build
